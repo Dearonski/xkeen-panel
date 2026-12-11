@@ -30,6 +30,12 @@ func ParseSubscription(content string) ([]models.Server, error) {
 		}
 	}
 
+	// Some providers serve an array (or single object) of full Xray JSON configs
+	// instead of line-separated URIs.
+	if servers, handled, err := parseJSONSubscription(string(decoded)); handled {
+		return servers, err
+	}
+
 	lines := strings.Split(strings.TrimSpace(string(decoded)), "\n")
 	var servers []models.Server
 

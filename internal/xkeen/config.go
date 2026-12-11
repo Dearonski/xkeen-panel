@@ -115,8 +115,9 @@ type VLESSParams struct {
 	Path        string
 	Mode        string // packet-up, etc.
 	Flow        string // xtls-rprx-vision
-	ALPN        string
-	Encryption  string
+	ALPN                 string
+	VerifyPeerCertByName string // vcn / verifyPeerCertByName, rendered as tlsSettings.verifyPeerCertByName
+	Encryption           string
 	Extra       string // JSON from the extra parameter (xhttp: downloadSettings, xmux, …)
 	FinalMask   string // JSON from the fm parameter, rendered as streamSettings.finalmask
 }
@@ -138,25 +139,30 @@ func ParseVLESS(uri string) (*VLESSParams, error) {
 	}
 
 	q := u.Query()
+	vcn := q.Get("vcn")
+	if vcn == "" {
+		vcn = q.Get("verifyPeerCertByName")
+	}
 	return &VLESSParams{
-		UUID:        u.User.Username(),
-		Address:     u.Hostname(),
-		Port:        port,
-		Security:    q.Get("security"),
-		Network:     q.Get("type"),
-		SNI:         q.Get("sni"),
-		Fingerprint: q.Get("fp"),
-		PublicKey:   q.Get("pbk"),
-		ShortID:     q.Get("sid"),
-		SpiderX:     q.Get("spx"),
-		Host:        q.Get("host"),
-		Path:        q.Get("path"),
-		Mode:        q.Get("mode"),
-		Flow:        q.Get("flow"),
-		ALPN:        q.Get("alpn"),
-		Encryption:  q.Get("encryption"),
-		Extra:       q.Get("extra"),
-		FinalMask:   q.Get("fm"),
+		UUID:                 u.User.Username(),
+		Address:              u.Hostname(),
+		Port:                 port,
+		Security:             q.Get("security"),
+		Network:              q.Get("type"),
+		SNI:                  q.Get("sni"),
+		Fingerprint:          q.Get("fp"),
+		PublicKey:            q.Get("pbk"),
+		ShortID:              q.Get("sid"),
+		SpiderX:              q.Get("spx"),
+		Host:                 q.Get("host"),
+		Path:                 q.Get("path"),
+		Mode:                 q.Get("mode"),
+		Flow:                 q.Get("flow"),
+		ALPN:                 q.Get("alpn"),
+		VerifyPeerCertByName: vcn,
+		Encryption:           q.Get("encryption"),
+		Extra:                q.Get("extra"),
+		FinalMask:            q.Get("fm"),
 	}, nil
 }
 
@@ -213,6 +219,9 @@ func buildOutboundFromURI(p *VLESSParams, tag string, format outboundFormat) map
 		}
 		if p.ALPN != "" {
 			ts["alpn"] = strings.Split(p.ALPN, ",")
+		}
+		if p.VerifyPeerCertByName != "" {
+			ts["verifyPeerCertByName"] = p.VerifyPeerCertByName
 		}
 		streamSettings["tlsSettings"] = ts
 	}
