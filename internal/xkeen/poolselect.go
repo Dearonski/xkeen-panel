@@ -96,6 +96,9 @@ func poolCandidates(servers []models.Server, sel PoolSelection) []models.Server 
 		if server.RawURI == "" || (server.Protocol != "" && server.Protocol != "vless") {
 			continue
 		}
+		if server.ExcludeFromPool && !sel.isMember(server) {
+			continue
+		}
 		if sel.avoided(server) && !sel.isMember(server) {
 			continue
 		}

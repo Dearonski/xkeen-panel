@@ -9,14 +9,15 @@ import (
 	"xkeen-panel/internal/models"
 )
 
-// SiteSource narrows a site to servers of the whole subscription; nil keeps it on the pool.
+// SiteSource narrows a site to servers of the subscriptions; nil keeps it on the pool.
 type SiteSource struct {
-	Countries []string `json:"countries,omitempty"`
-	Nodes     []string `json:"nodes,omitempty"`
+	Subscriptions []string `json:"subscriptions,omitempty"`
+	Countries     []string `json:"countries,omitempty"`
+	Nodes         []string `json:"nodes,omitempty"`
 }
 
 func (s *SiteSource) IsPool() bool {
-	return s == nil || (len(s.Countries) == 0 && len(s.Nodes) == 0)
+	return s == nil || (len(s.Subscriptions) == 0 && len(s.Countries) == 0 && len(s.Nodes) == 0)
 }
 
 // An unknown exit country passes: the trace only works on Cloudflare-fronted sites, and the scan already filtered by country
@@ -35,12 +36,29 @@ func (s *SiteSource) allowsCountry(cc string) bool {
 var countryCodeRe = regexp.MustCompile(`^[A-Z]{2}$`)
 
 func normalizeSource(src SiteSource) (*SiteSource, error) {
-	if len(src.Countries) > 0 && len(src.Nodes) > 0 {
-		return nil, fmt.Errorf("выберите либо страны, либо серверы")
+	kinds := 0
+	if len(src.Subscriptions) > 0 {
+		kinds++
+	}
+	if len(src.Countries) > 0 {
+		kinds++
+	}
+	if len(src.Nodes) > 0 {
+		kinds++
+	}
+	if kinds > 1 {
+		return nil, fmt.Errorf("выберите что-то одно: подписки, страны или серверы")
 	}
 
-	out := SiteSource{Countries: []string{}, Nodes: []string{}}
+	out := SiteSource{Subscriptions: []string{}, Countries: []string{}, Nodes: []string{}}
 	seen := map[string]bool{}
+	for _, sub := range src.Subscriptions {
+		sub = strings.TrimSpace(sub)
+		if sub != "" && !seen[sub] {
+			seen[sub] = true
+			out.Subscriptions = append(out.Subscriptions, sub)
+		}
+	}
 	for _, c := range src.Countries {
 		c = strings.ToUpper(strings.TrimSpace(c))
 		if !countryCodeRe.MatchString(c) {
@@ -62,6 +80,7 @@ func normalizeSource(src SiteSource) (*SiteSource, error) {
 	if out.IsPool() {
 		return nil, nil
 	}
+	sort.Strings(out.Subscriptions)
 	sort.Strings(out.Countries)
 	sort.Strings(out.Nodes)
 	return &out, nil
@@ -80,6 +99,20 @@ func vlessServers(servers []models.Server) []models.Server {
 func sourceServers(src *SiteSource, servers []models.Server, exits *ExitStore) []models.Server {
 	if src.IsPool() {
 		return nil
+	}
+
+	if len(src.Subscriptions) > 0 {
+		subs := map[string]bool{}
+		for _, id := range src.Subscriptions {
+			subs[id] = true
+		}
+		var matched []models.Server
+		for _, server := range servers {
+			if subs[server.SubscriptionID] {
+				matched = append(matched, server)
+			}
+		}
+		return vlessServers(matched)
 	}
 
 	nodes := map[string]bool{}
@@ -183,6 +216,8 @@ func (m *SiteManager) SetSource(id int, src SiteSource) error {
 	switch {
 	case source == nil:
 		m.Logf("[SITES] %s снова ходит через пул", site.Domains[0])
+	case len(source.Subscriptions) > 0:
+		m.Logf("[SITES] %s: только серверы выбранных подписок (%d)", site.Domains[0], len(source.Subscriptions))
 	case len(source.Countries) > 0:
 		m.Logf("[SITES] %s: только серверы с выходом из %s", site.Domains[0], strings.Join(source.Countries, ", "))
 	default:
@@ -193,36 +228,74 @@ func (m *SiteManager) SetSource(id int, src SiteSource) error {
 	return nil
 }
 
+type SourceSubscription struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Servers   int    `json:"servers"`
+	UseInPool bool   `json:"use_in_pool"`
+}
+
 type SourceCountry struct {
 	Code    string `json:"code"`
 	Servers int    `json:"servers"`
 }
 
 type SourceServer struct {
-	Key         string `json:"key"`
-	ServerID    int    `json:"server_id"`
-	Name        string `json:"name"`
-	Country     string `json:"country,omitempty"`
-	ExitCountry string `json:"exit_country,omitempty"`
-	Latency     int    `json:"latency_ms"`
+	Key              string `json:"key"`
+	ServerID         int    `json:"server_id"`
+	Name             string `json:"name"`
+	Country          string `json:"country,omitempty"`
+	ExitCountry      string `json:"exit_country,omitempty"`
+	Latency          int    `json:"latency_ms"`
+	SubscriptionID   string `json:"subscription_id,omitempty"`
+	SubscriptionName string `json:"subscription_name,omitempty"`
 }
 
 type SourceOptions struct {
-	Countries []SourceCountry `json:"countries"`
-	Servers   []SourceServer  `json:"servers"`
+	Subscriptions []SourceSubscription `json:"subscriptions"`
+	Countries     []SourceCountry      `json:"countries"`
+	Servers       []SourceServer       `json:"servers"`
 }
 
 // Countries come from scanned exits only, so a server whose name lies about its country lands where it really exits
 func (m *SiteManager) SourceOptions() SourceOptions {
-	opts := SourceOptions{Countries: []SourceCountry{}, Servers: []SourceServer{}}
+	data := m.subscription.GetData()
+	opts := SourceOptions{
+		Subscriptions: []SourceSubscription{},
+		Countries:     []SourceCountry{},
+		Servers:       []SourceServer{},
+	}
 	counts := map[string]int{}
 
-	for _, server := range vlessServers(m.subscription.GetServers()) {
+	for _, sub := range data.Subscriptions {
+		var subServers []models.Server
+		for _, srv := range data.Servers {
+			if srv.SubscriptionID == sub.ID {
+				subServers = append(subServers, srv)
+			}
+		}
+		opts.Subscriptions = append(opts.Subscriptions, SourceSubscription{
+			ID:        sub.ID,
+			Name:      sub.Name,
+			Servers:   len(vlessServers(subServers)),
+			UseInPool: sub.UseInPool,
+		})
+	}
+
+	for _, server := range vlessServers(data.Servers) {
 		key := NodeKeyOfServer(server)
 		if key == "" {
 			continue
 		}
-		view := SourceServer{Key: key, ServerID: server.ID, Name: server.Name, Country: ServerCountry(server), Latency: server.Latency}
+		view := SourceServer{
+			Key:              key,
+			ServerID:         server.ID,
+			Name:             server.Name,
+			Country:          ServerCountry(server),
+			Latency:          server.Latency,
+			SubscriptionID:   server.SubscriptionID,
+			SubscriptionName: server.SubscriptionName,
+		}
 		if found, ok := m.Exits.Get(key); ok {
 			view.ExitCountry = found.Country()
 		}

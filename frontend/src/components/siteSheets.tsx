@@ -19,11 +19,12 @@ import { siteTemplates, type SiteTemplate } from '@/lib/siteTemplates'
 import { cn } from '@/lib/utils'
 import type { Site, SiteLock, SiteNode } from '@/types'
 
-type SourceMode = 'pool' | 'countries' | 'nodes'
+type SourceMode = 'pool' | 'subscriptions' | 'countries' | 'nodes'
 
 function sourceMode(site: Site): SourceMode {
     if (site.source?.nodes?.length) return 'nodes'
     if (site.source?.countries?.length) return 'countries'
+    if (site.source?.subscriptions?.length) return 'subscriptions'
     return 'pool'
 }
 
@@ -527,6 +528,8 @@ export function SiteSheet({
 function nodesTitle(site: Site) {
     if (site.fallback) return 'Серверы пула'
     switch (sourceMode(site)) {
+        case 'subscriptions':
+            return 'Серверы выбранных подписок'
         case 'countries':
             return 'Серверы выбранных стран'
         case 'nodes':
@@ -539,16 +542,20 @@ function nodesTitle(site: Site) {
 function SourceGroup({ site }: { site: Site }) {
     const { setSource } = useSiteActions()
     const [mode, setMode] = useState<SourceMode>(sourceMode(site))
+    const [subscriptions, setSubscriptions] = useState<string[]>(
+        site.source?.subscriptions ?? [],
+    )
     const [countries, setCountries] = useState<string[]>(
         site.source?.countries ?? [],
     )
     const [nodes, setNodes] = useState<string[]>(site.source?.nodes ?? [])
     const [query, setQuery] = useState('')
     const [error, setError] = useState('')
-    const options = useSiteSources(mode !== 'pool').data
+    const options = useSiteSources(true).data
 
     useEffect(() => {
         setMode(sourceMode(site))
+        setSubscriptions(site.source?.subscriptions ?? [])
         setCountries(site.source?.countries ?? [])
         setNodes(site.source?.nodes ?? [])
         setQuery('')
@@ -565,7 +572,8 @@ function SourceGroup({ site }: { site: Site }) {
                     s.name.toLowerCase().includes(q) ||
                     countryName(s.exit_country || s.country)
                         .toLowerCase()
-                        .includes(q),
+                        .includes(q) ||
+                    (s.subscription_name?.toLowerCase().includes(q) ?? false),
             )
             .sort(
                 (a, b) =>
@@ -579,11 +587,14 @@ function SourceGroup({ site }: { site: Site }) {
     const current = sourceMode(site)
     const dirty =
         mode !== current ||
+        (mode === 'subscriptions' &&
+            !sameSet(subscriptions, site.source?.subscriptions ?? [])) ||
         (mode === 'countries' &&
             !sameSet(countries, site.source?.countries ?? [])) ||
         (mode === 'nodes' && !sameSet(nodes, site.source?.nodes ?? []))
     const valid =
         mode === 'pool' ||
+        (mode === 'subscriptions' && subscriptions.length > 0) ||
         (mode === 'countries' && countries.length > 0) ||
         (mode === 'nodes' && nodes.length > 0)
 
@@ -596,6 +607,7 @@ function SourceGroup({ site }: { site: Site }) {
             await setSource.mutateAsync({
                 id: site.id,
                 source: {
+                    subscriptions: mode === 'subscriptions' ? subscriptions : [],
                     countries: mode === 'countries' ? countries : [],
                     nodes: mode === 'nodes' ? nodes : [],
                 },
@@ -605,10 +617,15 @@ function SourceGroup({ site }: { site: Site }) {
         }
     }
 
+    const showSubMode =
+        (options?.subscriptions?.length ?? 0) > 1 || mode === 'subscriptions'
+
     const footer = error ? (
         <span className='text-destructive'>{error}</span>
     ) : mode === 'pool' ? (
         'Сайт проверяется и ходит через серверы пула.'
+    ) : mode === 'subscriptions' ? (
+        'Сайт пойдёт только через серверы выбранных подписок, которые его открывают. Основной пул не меняется.'
     ) : mode === 'countries' ? (
         'Страна определяется по реальному выходу сервера, а не по названию. Сайт пойдёт только через серверы подписки с выходом из выбранных стран, которые его открывают. Пул не меняется.'
     ) : (
@@ -618,17 +635,56 @@ function SourceGroup({ site }: { site: Site }) {
     return (
         <Group title='Через какие серверы' footer={footer}>
             <div className='py-3'>
-                <Segmented
+                <Segmented<SourceMode>
                     label='Источник серверов'
                     value={mode}
                     onChange={setMode}
                     options={[
                         { value: 'pool', label: 'Пул' },
+                        ...(showSubMode
+                            ? [
+                                  {
+                                      value: 'subscriptions' as const,
+                                      label: 'Подписки',
+                                  },
+                              ]
+                            : []),
                         { value: 'countries', label: 'Страны' },
                         { value: 'nodes', label: 'Серверы' },
                     ]}
                 />
             </div>
+
+            {mode === 'subscriptions' && (
+                <div className='py-3'>
+                    <div
+                        role='group'
+                        aria-label='Подписки'
+                        className='flex flex-wrap gap-2'
+                    >
+                        {(options?.subscriptions ?? []).map(sub => (
+                            <button
+                                key={sub.id}
+                                type='button'
+                                aria-pressed={subscriptions.includes(sub.id)}
+                                onClick={() =>
+                                    setSubscriptions(
+                                        toggle(subscriptions, sub.id),
+                                    )
+                                }
+                                className={cn(
+                                    'min-h-9 cursor-pointer select-none rounded-full px-3.5 text-[15px] tracking-[-0.24px] transition-colors',
+                                    subscriptions.includes(sub.id)
+                                        ? 'bg-white font-semibold text-black'
+                                        : 'border border-white/12 bg-white/6 font-medium hover:bg-white/10',
+                                )}
+                            >
+                                {sub.name} · {sub.servers}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            )}
 
             {mode === 'countries' && (
                 <div className='py-3'>
@@ -709,11 +765,22 @@ function SourceGroup({ site }: { site: Site }) {
                                         <span className='block break-words text-[15px]'>
                                             {s.name}
                                         </span>
-                                        {exit && (
+                                        {(exit ||
+                                            (showSubMode &&
+                                                s.subscription_name)) && (
                                             <span className='block text-[13px] text-muted-foreground'>
-                                                {s.exit_country
-                                                    ? `выход ${countryLabel(s.exit_country)}`
-                                                    : countryLabel(s.country)}
+                                                {[
+                                                    exit &&
+                                                        (s.exit_country
+                                                            ? `выход ${countryLabel(s.exit_country)}`
+                                                            : countryLabel(
+                                                                  s.country,
+                                                              )),
+                                                    showSubMode &&
+                                                        s.subscription_name,
+                                                ]
+                                                    .filter(Boolean)
+                                                    .join(' · ')}
                                             </span>
                                         )}
                                     </span>

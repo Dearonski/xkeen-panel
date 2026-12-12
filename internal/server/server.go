@@ -110,6 +110,9 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/subscription", handlers.HandleGetSubscription)
 			r.Post("/subscription", handlers.HandleUpdateSubscription)
 			r.Post("/subscription/refresh", handlers.HandleRefreshSubscription)
+			r.Post("/subscriptions", handlers.HandleAddSubscription)
+			r.Put("/subscriptions/{id}", handlers.HandlePatchSubscription)
+			r.Delete("/subscriptions/{id}", handlers.HandleDeleteSubscription)
 
 			r.Get("/servers", handlers.HandleGetServers)
 			r.Post("/servers/select", handlers.HandleSelectServer)

@@ -11,6 +11,9 @@ export type Server = {
     last_checked?: string
     pool_tag?: string
     pool_member?: boolean
+    subscription_id?: string
+    subscription_name?: string
+    exclude_from_pool?: boolean
 }
 
 export type Status = {
@@ -105,11 +108,18 @@ export type Site = {
 }
 
 export type SiteSource = {
+    subscriptions?: string[]
     countries?: string[]
     nodes?: string[]
 }
 
 export type SiteSourceOptions = {
+    subscriptions?: {
+        id: string
+        name: string
+        servers: number
+        use_in_pool: boolean
+    }[]
     countries: { code: string; servers: number }[]
     servers: {
         key: string
@@ -118,6 +128,8 @@ export type SiteSourceOptions = {
         country?: string
         exit_country?: string
         latency_ms: number
+        subscription_id?: string
+        subscription_name?: string
     }[]
 }
 
@@ -154,10 +166,21 @@ export type SelfTestResult = {
     error?: string
 }
 
+export type SubscriptionItem = {
+    id: string
+    name: string
+    url: string
+    use_in_pool: boolean
+    last_updated?: string
+    last_error?: string
+    server_count: number
+}
+
 export type SubscriptionInfo = {
     url: string
     last_updated: string
     server_count: number
+    subscriptions?: SubscriptionItem[]
 }
 
 export type AuthStatus = {

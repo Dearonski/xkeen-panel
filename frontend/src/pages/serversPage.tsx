@@ -40,7 +40,7 @@ import {
     toneText,
 } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import type { PoolNode, Server } from '@/types'
+import type { PoolNode, Server, SubscriptionItem } from '@/types'
 
 const OTHER = '—'
 
@@ -72,7 +72,9 @@ export function ServersPage() {
         auto,
         setMember,
         refreshSubscription,
-        setSubscription,
+        addSubscription,
+        updateSubscription,
+        removeSubscription,
         setCountry,
     } = useServerActions()
     const { check, checking } = useStreamLatency()
@@ -101,12 +103,16 @@ export function ServersPage() {
         return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c)
     }, [servers])
 
+    const subs = subscription?.subscriptions ?? []
+    const hasSubs = subs.length > 0 || !!subscription?.url
+    const multiSubs = subs.length > 1
+
     const groups = useMemo(() => {
         const byCountry = new Map<string, Server[]>()
         servers.forEach(s => {
             const c = serverCountry(s) || OTHER
             if (country !== 'all' && c !== country) return
-            if (!matches(query, s.name, c)) return
+            if (!matches(query, s.name, c, s.subscription_name)) return
             byCountry.set(c, [...(byCountry.get(c) ?? []), s])
         })
         const hasActive = (g: CountryGroup) =>
@@ -149,6 +155,7 @@ export function ServersPage() {
     const updated = timeAgo(subscription?.last_updated)
     const rowProps = (s: Server) => ({
         server: s,
+        showSub: multiSubs,
         busy: select.isPending,
         onSelect: () => select.mutate(s.id),
         onSetCountry: (c: string) =>
@@ -173,12 +180,20 @@ export function ServersPage() {
                             <IconLink className='size-[17px]' stroke={2.2} />
                         </IconTile>
                     }
-                    label={subscription?.url ? 'Подписка' : 'Добавить подписку'}
-                    tone={subscription?.url ? undefined : 'tint'}
+                    label={
+                        multiSubs
+                            ? `Подписки · ${subs.length}`
+                            : hasSubs
+                              ? 'Подписка'
+                              : 'Добавить подписку'
+                    }
+                    tone={hasSubs ? undefined : 'tint'}
                     hint={
-                        subscription?.url
-                            ? `${hostOf(subscription.url)}${updated ? ` · обновлена ${updated} назад` : ''}`
-                            : 'Ссылка от VPN-провайдера'
+                        multiSubs
+                            ? `${subs.map(s => s.name).join(', ')}${updated ? ` · ${updated} назад` : ''}`
+                            : subscription?.url
+                              ? `${subs[0]?.name || hostOf(subscription.url)}${updated ? ` · обновлена ${updated} назад` : ''}`
+                              : 'Ссылки от VPN-провайдеров'
                     }
                     onClick={() => setSheetOpen(true)}
                     trailing={
@@ -189,7 +204,7 @@ export function ServersPage() {
                     }
                 />
             </div>
-            {subscription?.url && (
+            {hasSubs && (
                 <div className={TILE}>
                     <Row
                         icon={
@@ -215,8 +230,8 @@ export function ServersPage() {
             <PageTitle
                 title='Серверы'
                 subtitle={
-                    subscription?.url
-                        ? `${subscription.server_count} серверов${isPool ? ` · ${pool?.nodes?.length} в пуле` : ''}${updated ? ` · обновлено ${updated} назад` : ''}`
+                    hasSubs
+                        ? `${subscription?.server_count ?? servers.length} серверов${isPool ? ` · ${pool?.nodes?.length} в пуле` : ''}${updated ? ` · обновлено ${updated} назад` : ''}`
                         : 'Добавьте ссылку на подписку'
                 }
                 action={
@@ -226,7 +241,7 @@ export function ServersPage() {
                             onChange={setQuery}
                             className='hidden w-64 lg:flex'
                         />
-                        {subscription?.url && (
+                        {hasSubs && (
                             <CircleButton
                                 label='Обновить подписку'
                                 onClick={() => refreshSubscription.mutate()}
@@ -466,8 +481,10 @@ export function ServersPage() {
             <SubscriptionSheet
                 open={sheetOpen}
                 onClose={() => setSheetOpen(false)}
-                url={subscription?.url}
-                onSave={url => setSubscription.mutateAsync(url)}
+                subscriptions={subs}
+                onAdd={payload => addSubscription.mutateAsync(payload)}
+                onUpdate={payload => updateSubscription.mutateAsync(payload)}
+                onRemove={id => removeSubscription.mutateAsync(id)}
             />
             <AddSiteSheet
                 open={addingSite}
@@ -485,12 +502,18 @@ export function ServersPage() {
     )
 }
 
-function matches(query: string, name: string, country?: string) {
+function matches(
+    query: string,
+    name: string,
+    country?: string,
+    subName?: string,
+) {
     const q = query.trim().toLowerCase()
     return (
         !q ||
         name.toLowerCase().includes(q) ||
-        countryName(country).toLowerCase().includes(q)
+        countryName(country).toLowerCase().includes(q) ||
+        (subName?.toLowerCase().includes(q) ?? false)
     )
 }
 
@@ -692,6 +715,7 @@ function SearchField({
 
 function ServerRow({
     server,
+    showSub,
     busy,
     onSelect,
     onSetCountry,
@@ -699,6 +723,7 @@ function ServerRow({
     memberBusy,
 }: {
     server: Server
+    showSub?: boolean
     busy: boolean
     onSelect: () => void
     onSetCountry: (country: string) => void
@@ -767,14 +792,19 @@ function ServerRow({
                     <span className='block break-words text-[17px] tracking-[-0.43px]'>
                         {server.name}
                     </span>
-                    {status && (
+                    {(status || (showSub && server.subscription_name)) && (
                         <span
                             className={cn(
                                 'mt-0.5 block text-[13px]',
-                                status.className,
+                                status?.className ?? 'text-muted-foreground',
                             )}
                         >
-                            {status.label}
+                            {[
+                                status?.label,
+                                showSub && server.subscription_name,
+                            ]
+                                .filter(Boolean)
+                                .join(' · ')}
                         </span>
                     )}
                 </span>
@@ -822,34 +852,61 @@ function ServerRow({
 function SubscriptionSheet({
     open,
     onClose,
-    url,
-    onSave,
+    subscriptions,
+    onAdd,
+    onUpdate,
+    onRemove,
 }: {
     open: boolean
     onClose: () => void
-    url?: string
-    onSave: (url: string) => Promise<unknown>
+    subscriptions: SubscriptionItem[]
+    onAdd: (payload: {
+        name: string
+        url: string
+        use_in_pool: boolean
+    }) => Promise<unknown>
+    onUpdate: (payload: {
+        id: string
+        name?: string
+        url?: string
+        use_in_pool?: boolean
+    }) => Promise<unknown>
+    onRemove: (id: string) => Promise<unknown>
 }) {
-    const [value, setValue] = useState('')
+    const [name, setName] = useState('')
+    const [url, setUrl] = useState('')
+    const [useInPool, setUseInPool] = useState(true)
     const [saving, setSaving] = useState(false)
+    const [busyId, setBusyId] = useState<string | null>(null)
+    const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
+    const [copiedId, setCopiedId] = useState<string | null>(null)
     const [error, setError] = useState('')
-    const [copied, setCopied] = useState(false)
 
     useEffect(() => {
         if (!open) return
-        setValue('')
+        setName('')
+        setUrl('')
+        setUseInPool(true)
         setError('')
+        setConfirmDelete(null)
     }, [open])
 
-    const valid = /^https?:\/\/\S+$/.test(value.trim())
+    const valid = /^https?:\/\/\S+$/.test(url.trim())
 
     const submit = async () => {
         if (!valid || saving) return
         setSaving(true)
         setError('')
         try {
-            await onSave(value.trim())
-            onClose()
+            await onAdd({
+                name: name.trim(),
+                url: url.trim(),
+                use_in_pool: useInPool,
+            })
+            setName('')
+            setUrl('')
+            setUseInPool(true)
+            if (subscriptions.length === 0) onClose()
         } catch (e) {
             setError(
                 e instanceof Error
@@ -863,7 +920,7 @@ function SubscriptionSheet({
 
     const paste = async () => {
         try {
-            setValue((await navigator.clipboard.readText()).trim())
+            setUrl((await navigator.clipboard.readText()).trim())
         } catch {
             setError(
                 'Браузер не дал прочитать буфер обмена — вставьте ссылку вручную',
@@ -871,31 +928,63 @@ function SubscriptionSheet({
         }
     }
 
-    const copy = async () => {
-        if (!url) return
-        await navigator.clipboard?.writeText(url)
-        setCopied(true)
-        setTimeout(() => setCopied(false), 1500)
+    const copy = async (sub: SubscriptionItem) => {
+        await navigator.clipboard?.writeText(sub.url)
+        setCopiedId(sub.id)
+        setTimeout(() => setCopiedId(c => (c === sub.id ? null : c)), 1500)
+    }
+
+    const togglePool = async (sub: SubscriptionItem, next: boolean) => {
+        setBusyId(sub.id)
+        setError('')
+        try {
+            await onUpdate({ id: sub.id, use_in_pool: next })
+        } catch (e) {
+            setError(e instanceof Error ? e.message : 'Не удалось обновить')
+        } finally {
+            setBusyId(null)
+        }
+    }
+
+    const del = async (id: string) => {
+        if (confirmDelete !== id) {
+            setConfirmDelete(id)
+            return
+        }
+        setBusyId(id)
+        setError('')
+        try {
+            await onRemove(id)
+            setConfirmDelete(null)
+        } catch (e) {
+            setError(e instanceof Error ? e.message : 'Не удалось удалить')
+        } finally {
+            setBusyId(null)
+        }
     }
 
     return (
         <Sheet
             open={open}
             onClose={onClose}
-            title='Подписка'
-            done={{
-                label: saving ? 'Загружаю…' : 'Готово',
-                onClick: submit,
-                disabled: !valid || saving,
-            }}
+            title={subscriptions.length > 1 ? 'Подписки' : 'Подписка'}
+            done={
+                valid
+                    ? {
+                          label: saving ? 'Загружаю…' : 'Добавить',
+                          onClick: submit,
+                          disabled: saving,
+                      }
+                    : undefined
+            }
         >
             <Group
-                title={url ? 'Новая ссылка' : 'Ссылка'}
+                title='Добавить подписку'
                 footer={
                     error ? (
                         <span className='text-destructive'>{error}</span>
                     ) : (
-                        'Ссылку даёт VPN-провайдер — обычно в личном кабинете или в боте. Панель загрузит серверы и сама пересоберёт пул.'
+                        'Можно добавить несколько подписок. Если выключить «В общем пуле», серверы этой подписки будут доступны во вкладке «Сайты» и для ручного выбора, не попадая в основной пул.'
                     )
                 }
             >
@@ -914,13 +1003,12 @@ function SubscriptionSheet({
                         type='url'
                         inputMode='url'
                         autoComplete='off'
-                        autoFocus
-                        value={value}
-                        onChange={e => setValue(e.target.value)}
-                        placeholder='https://'
+                        value={url}
+                        onChange={e => setUrl(e.target.value)}
+                        placeholder='https:// ссылка на подписку'
                         className='min-w-0 flex-1 bg-transparent text-[17px] tracking-[-0.43px] outline-none placeholder:text-label-tertiary'
                     />
-                    {!value && (
+                    {!url && (
                         <button
                             type='button'
                             onClick={paste}
@@ -930,28 +1018,98 @@ function SubscriptionSheet({
                         </button>
                     )}
                 </form>
+                <div className='flex min-h-[52px] items-center gap-2'>
+                    <label htmlFor='subscription-name' className='sr-only'>
+                        Название подписки
+                    </label>
+                    <input
+                        id='subscription-name'
+                        type='text'
+                        autoComplete='off'
+                        value={name}
+                        onChange={e => setName(e.target.value)}
+                        placeholder='Название (необязательно)'
+                        className='min-w-0 flex-1 bg-transparent text-[17px] tracking-[-0.43px] outline-none placeholder:text-label-tertiary'
+                    />
+                </div>
+                <Row
+                    label='Использовать в общем пуле'
+                    trailing={
+                        <Switch
+                            checked={useInPool}
+                            onChange={setUseInPool}
+                            label='Использовать в общем пуле'
+                        />
+                    }
+                />
+                {valid && (
+                    <Row
+                        label={saving ? 'Загружаю…' : 'Добавить подписку'}
+                        tone='tint'
+                        disabled={saving}
+                        onClick={submit}
+                    />
+                )}
             </Group>
 
-            {url && (
-                <Group title='Сейчас'>
-                    <Row
-                        label={
-                            <span className='block truncate font-mono text-[15px]'>
-                                {maskUrl(url)}
-                            </span>
+            {subscriptions.map(sub => {
+                const subUpdated = timeAgo(sub.last_updated)
+                const busy = busyId === sub.id
+                return (
+                    <Group
+                        key={sub.id}
+                        title={sub.name}
+                        footer={
+                            sub.last_error ? (
+                                <span className='text-destructive'>
+                                    Ошибка обновления: {sub.last_error}
+                                </span>
+                            ) : undefined
                         }
-                        trailing={
-                            <button
-                                type='button'
-                                onClick={copy}
-                                className='min-h-9 shrink-0 cursor-pointer px-1 text-[15px] text-tint'
-                            >
-                                {copied ? 'Скопировано' : 'Скопировать'}
-                            </button>
-                        }
-                    />
-                </Group>
-            )}
+                    >
+                        <Row
+                            label={
+                                <span className='block truncate font-mono text-[15px]'>
+                                    {maskUrl(sub.url)}
+                                </span>
+                            }
+                            hint={`${sub.server_count} серверов${subUpdated ? ` · обновлена ${subUpdated} назад` : ''}`}
+                            trailing={
+                                <button
+                                    type='button'
+                                    onClick={() => copy(sub)}
+                                    className='min-h-9 shrink-0 cursor-pointer px-1 text-[15px] text-tint'
+                                >
+                                    {copiedId === sub.id
+                                        ? 'Скопировано'
+                                        : 'Скопировать'}
+                                </button>
+                            }
+                        />
+                        <Row
+                            label='В общем пуле'
+                            trailing={
+                                <Switch
+                                    checked={sub.use_in_pool}
+                                    onChange={next => togglePool(sub, next)}
+                                    label={`Использовать ${sub.name} в общем пуле`}
+                                    disabled={busy}
+                                />
+                            }
+                        />
+                        <Row
+                            label={
+                                confirmDelete === sub.id
+                                    ? 'Точно удалить?'
+                                    : 'Удалить подписку'
+                            }
+                            tone='destructive'
+                            disabled={busy}
+                            onClick={() => del(sub.id)}
+                        />
+                    </Group>
+                )
+            })}
         </Sheet>
     )
 }

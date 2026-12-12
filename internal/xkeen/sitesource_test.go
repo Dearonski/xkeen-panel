@@ -30,6 +30,13 @@ func TestNormalizeSource(t *testing.T) {
 	if _, err := normalizeSource(SiteSource{Countries: []string{"DE"}, Nodes: []string{"x"}}); err == nil {
 		t.Error("countries and nodes together must be rejected")
 	}
+	if _, err := normalizeSource(SiteSource{Subscriptions: []string{"sub-1"}, Countries: []string{"DE"}}); err == nil {
+		t.Error("subscriptions and countries together must be rejected")
+	}
+	subSrc, err := normalizeSource(SiteSource{Subscriptions: []string{"sub-2", " sub-1 ", "sub-2"}})
+	if err != nil || len(subSrc.Subscriptions) != 2 || subSrc.Subscriptions[0] != "sub-1" || subSrc.Subscriptions[1] != "sub-2" {
+		t.Errorf("normalized subs = %+v, %v; want [sub-1 sub-2]", subSrc, err)
+	}
 	if _, err := normalizeSource(SiteSource{Countries: []string{"Germany"}}); err == nil {
 		t.Error("a country name instead of a code must be rejected")
 	}

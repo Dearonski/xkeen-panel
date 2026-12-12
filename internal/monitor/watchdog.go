@@ -669,6 +669,9 @@ func (w *Watchdog) selectBest() (*models.Server, error) {
 		if s.Protocol != "" && s.Protocol != "vless" {
 			continue
 		}
+		if s.ExcludeFromPool {
+			continue
+		}
 		if !w.isServerAllowed(s) {
 			skippedGeo++
 			continue
