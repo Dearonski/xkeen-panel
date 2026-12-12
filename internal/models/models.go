@@ -117,16 +117,31 @@ type Server struct {
 	Latency         int       `json:"latency_ms"`
 	RawURI          string    `json:"raw_uri,omitempty"`
 	LastChecked     time.Time `json:"last_checked,omitempty"`
-	Country         string    `json:"country,omitempty"`
-	CountryOverride string    `json:"country_override,omitempty"`
+	Country          string    `json:"country,omitempty"`
+	CountryOverride  string    `json:"country_override,omitempty"`
+	SubscriptionID   string    `json:"subscription_id,omitempty"`
+	SubscriptionName string    `json:"subscription_name,omitempty"`
+	ExcludeFromPool  bool      `json:"exclude_from_pool,omitempty"`
+}
+
+// Subscription is one configured subscription source inside data/subscription.json.
+type Subscription struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	URL         string    `json:"url"`
+	UseInPool   bool      `json:"use_in_pool"`
+	LastUpdated time.Time `json:"last_updated,omitempty"`
+	LastError   string    `json:"last_error,omitempty"`
+	ServerCount int       `json:"server_count"`
 }
 
 // SubscriptionData is the stored subscription (data/subscription.json).
 type SubscriptionData struct {
-	URL         string    `json:"url"`
-	LastUpdated time.Time `json:"last_updated"`
-	Servers     []Server  `json:"servers"`
-	ActiveID    int       `json:"active_id"`
+	URL           string         `json:"url"`
+	Subscriptions []Subscription `json:"subscriptions,omitempty"`
+	LastUpdated   time.Time      `json:"last_updated"`
+	Servers       []Server       `json:"servers"`
+	ActiveID      int            `json:"active_id"`
 }
 
 // Status is the connection status reported to the UI.
@@ -184,4 +199,18 @@ type SetCountryRequest struct {
 // UpdateSubscriptionRequest sets the subscription URL.
 type UpdateSubscriptionRequest struct {
 	URL string `json:"url"`
+}
+
+// AddSubscriptionRequest adds a new subscription source.
+type AddSubscriptionRequest struct {
+	Name      string `json:"name"`
+	URL       string `json:"url"`
+	UseInPool *bool  `json:"use_in_pool,omitempty"`
+}
+
+// PatchSubscriptionRequest updates an existing subscription source.
+type PatchSubscriptionRequest struct {
+	Name      *string `json:"name,omitempty"`
+	URL       *string `json:"url,omitempty"`
+	UseInPool *bool   `json:"use_in_pool,omitempty"`
 }

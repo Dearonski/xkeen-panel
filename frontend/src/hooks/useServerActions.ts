@@ -9,6 +9,7 @@ export function useServerActions() {
         qc.invalidateQueries({ queryKey: ['status'] })
         qc.invalidateQueries({ queryKey: ['pool'] })
         qc.invalidateQueries({ queryKey: ['subscription'] })
+        qc.invalidateQueries({ queryKey: ['site-sources'] })
     }
 
     const select = useMutation({
@@ -49,6 +50,34 @@ export function useServerActions() {
         onSettled: refreshAll,
     })
 
+    const addSubscription = useMutation({
+        mutationFn: (payload: {
+            name: string
+            url: string
+            use_in_pool: boolean
+        }) => api.post('/api/subscriptions', payload),
+        onSettled: refreshAll,
+    })
+
+    const updateSubscription = useMutation({
+        mutationFn: ({
+            id,
+            ...payload
+        }: {
+            id: string
+            name?: string
+            url?: string
+            use_in_pool?: boolean
+        }) => api.put(`/api/subscriptions/${encodeURIComponent(id)}`, payload),
+        onSettled: refreshAll,
+    })
+
+    const removeSubscription = useMutation({
+        mutationFn: (id: string) =>
+            api.del(`/api/subscriptions/${encodeURIComponent(id)}`),
+        onSettled: refreshAll,
+    })
+
     const setCountry = useMutation({
         mutationFn: ({ id, country }: { id: number; country: string }) =>
             api.post('/api/servers/country', { id, country }),
@@ -75,6 +104,9 @@ export function useServerActions() {
         pin,
         refreshSubscription,
         setSubscription,
+        addSubscription,
+        updateSubscription,
+        removeSubscription,
         setCountry,
     }
 }

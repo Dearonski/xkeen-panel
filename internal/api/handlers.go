@@ -40,9 +40,10 @@ func (h *Handlers) HandleStatus(w http.ResponseWriter, r *http.Request) {
 func (h *Handlers) HandleGetSubscription(w http.ResponseWriter, r *http.Request) {
 	data := h.subscription.GetData()
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"url":          data.URL,
-		"last_updated": data.LastUpdated,
-		"server_count": len(data.Servers),
+		"url":           data.URL,
+		"last_updated":  data.LastUpdated,
+		"server_count":  len(data.Servers),
+		"subscriptions": data.Subscriptions,
 	})
 }
 
@@ -83,10 +84,91 @@ func (h *Handlers) HandleRefreshSubscription(w http.ResponseWriter, r *http.Requ
 	}
 
 	resp := map[string]interface{}{
-		"server_count": len(servers),
-		"servers":      servers,
+		"server_count":  len(servers),
+		"servers":       servers,
+		"subscriptions": h.subscription.GetData().Subscriptions,
 	}
 	h.applySubscription(servers, resp)
+
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// HandleAddSubscription — POST /api/subscriptions
+func (h *Handlers) HandleAddSubscription(w http.ResponseWriter, r *http.Request) {
+	var req models.AddSubscriptionRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "неверный формат запроса"})
+		return
+	}
+	if req.URL == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "URL обязателен"})
+		return
+	}
+	useInPool := true
+	if req.UseInPool != nil {
+		useInPool = *req.UseInPool
+	}
+
+	sub, servers, err := h.subscription.AddSubscription(req.Name, req.URL, useInPool)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+
+	resp := map[string]interface{}{
+		"subscription":  sub,
+		"server_count":  len(servers),
+		"subscriptions": h.subscription.GetData().Subscriptions,
+	}
+	h.applySubscription(servers, resp)
+
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// HandlePatchSubscription — PUT /api/subscriptions/{id}
+func (h *Handlers) HandlePatchSubscription(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var req models.PatchSubscriptionRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "неверный формат запроса"})
+		return
+	}
+
+	sub, servers, err := h.subscription.UpdateSubscription(id, req.Name, req.URL, req.UseInPool)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+
+	resp := map[string]interface{}{
+		"subscription":  sub,
+		"server_count":  len(servers),
+		"subscriptions": h.subscription.GetData().Subscriptions,
+	}
+	if len(servers) > 0 {
+		h.applySubscription(servers, resp)
+	}
+
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// HandleDeleteSubscription — DELETE /api/subscriptions/{id}
+func (h *Handlers) HandleDeleteSubscription(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	servers, err := h.subscription.RemoveSubscription(id)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+
+	resp := map[string]interface{}{
+		"success":       true,
+		"server_count":  len(servers),
+		"subscriptions": h.subscription.GetData().Subscriptions,
+	}
+	if len(servers) > 0 {
+		h.applySubscription(servers, resp)
+	}
 
 	writeJSON(w, http.StatusOK, resp)
 }
