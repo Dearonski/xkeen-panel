@@ -218,6 +218,11 @@ func TestSoftfloatModelsGetSoftfloatBinary(t *testing.T) {
 	if got := u.binaryMember(); got != "xray" {
 		t.Fatalf("got %s", got)
 	}
+	u.arch = "mips"
+	u.model = func() string { return `{"model":"Keenetic Giga SE","hw_id":"KN-2410"}` }
+	if got := u.binaryMember(); got != "xray_softfloat" {
+		t.Fatalf("got %s", got)
+	}
 }
 
 func TestUnsupportedOnMihomo(t *testing.T) {

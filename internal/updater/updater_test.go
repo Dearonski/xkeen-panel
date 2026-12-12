@@ -51,7 +51,7 @@ func (f fakeRelease) serve(t *testing.T) *httptest.Server {
 			sums := f.sums
 			if sums == "" {
 				sum := sha256.Sum256(f.binary())
-				sums = hex.EncodeToString(sum[:]) + "  " + testAsset + "\nffff  xkeen-panel-mipsel\n"
+				sums = hex.EncodeToString(sum[:]) + "  " + testAsset + "\nffff  xkeen-panel-mipsel\neeee  xkeen-panel-mips\n"
 			}
 			fmt.Fprint(w, sums)
 		default:
@@ -165,6 +165,7 @@ func TestAssetName(t *testing.T) {
 	cases := map[[2]string]string{
 		{"linux", "arm64"}:  "xkeen-panel-aarch64",
 		{"linux", "mipsle"}: "xkeen-panel-mipsel",
+		{"linux", "mips"}:   "xkeen-panel-mips",
 		{"linux", "amd64"}:  "",
 		{"darwin", "arm64"}: "",
 	}
