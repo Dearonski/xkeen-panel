@@ -1,4 +1,4 @@
-.PHONY: dev dev-backend dev-frontend build-frontend build-arm64 build-mipsel build-all build-local clean deploy-disk deploy-ssh
+.PHONY: dev dev-backend dev-frontend build-frontend build-arm64 build-mipsel build-mips build-all build-local clean deploy-disk deploy-ssh
 
 # === Development ===
 
@@ -21,20 +21,27 @@ build-frontend:
 	cd frontend && npm ci && npm run build
 
 build-arm64: build-frontend
-	GOOS=linux GOARCH=arm64 go build \
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build \
 		-trimpath -ldflags="$(LDFLAGS)" \
 		-o build/xkeen-panel-aarch64 \
 		.
 
 build-mipsel: build-frontend
-	GOOS=linux GOARCH=mipsle GOMIPS=softfloat go build \
+	CGO_ENABLED=0 GOOS=linux GOARCH=mipsle GOMIPS=softfloat go build \
 		-trimpath -ldflags="$(LDFLAGS)" \
 		-o build/xkeen-panel-mipsel \
 		.
 
+build-mips: build-frontend
+	CGO_ENABLED=0 GOOS=linux GOARCH=mips GOMIPS=softfloat go build \
+		-trimpath -ldflags="$(LDFLAGS)" \
+		-o build/xkeen-panel-mips \
+		.
+
 build-all: build-frontend
-	GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="$(LDFLAGS)" -o build/xkeen-panel-aarch64 .
-	GOOS=linux GOARCH=mipsle GOMIPS=softfloat go build -trimpath -ldflags="$(LDFLAGS)" -o build/xkeen-panel-mipsel .
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="$(LDFLAGS)" -o build/xkeen-panel-aarch64 .
+	CGO_ENABLED=0 GOOS=linux GOARCH=mipsle GOMIPS=softfloat go build -trimpath -ldflags="$(LDFLAGS)" -o build/xkeen-panel-mipsel .
+	CGO_ENABLED=0 GOOS=linux GOARCH=mips GOMIPS=softfloat go build -trimpath -ldflags="$(LDFLAGS)" -o build/xkeen-panel-mips .
 
 build-local: build-frontend
 	go build -ldflags="$(LDFLAGS)" -o build/xkeen-panel .

@@ -81,7 +81,7 @@ Installer options:
 | `--with-xkeen` | Install XKeen first if it is missing (Xray core, geo databases, no GeoIPSET) |
 | `--mihomo` | With `--with-xkeen`, install the Mihomo core as well |
 | `--check` | Only check the router — components, free space, GitHub access — and change nothing |
-| `aarch64` / `mipsel` | Override the detected architecture |
+| `aarch64` / `mipsel` / `mips` | Override the detected architecture |
 
 Downloads fall back to GitHub mirrors when GitHub is unreachable, and the panel
 binary is checked against the release's `SHA256SUMS`. An existing
@@ -174,9 +174,10 @@ make build-all
 
 # Or specific target
 make build-arm64   # Keenetic Giga/Ultra/Peak
-make build-mipsel  # Keenetic older models
+make build-mipsel  # Keenetic older little-endian MIPS models
+make build-mips    # Keenetic Giga SE (KN-2410) and other big-endian MIPS models
 
-# Output: build/xkeen-panel-{aarch64,mipsel}
+# Output: build/xkeen-panel-{aarch64,mipsel,mips}
 ```
 
 ## Stack

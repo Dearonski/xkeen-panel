@@ -16,7 +16,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version-file: 'go.mod'
 
       - uses: actions/setup-node@v4
         with:
@@ -33,14 +33,17 @@ jobs:
           LDFLAGS: -s -w -X xkeen-panel/internal/version.Version=${{ github.ref_name }}
         run: |
           # aarch64 (Keenetic Giga, Ultra, Peak, Hopper and others)
-          GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="$LDFLAGS" -o build/xkeen-panel-aarch64 .
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="$LDFLAGS" -o build/xkeen-panel-aarch64 .
 
-          # mipsel (older Keenetic series)
-          GOOS=linux GOARCH=mipsle GOMIPS=softfloat go build -trimpath -ldflags="$LDFLAGS" -o build/xkeen-panel-mipsel .
+          # mipsel (older little-endian MIPS Keenetic series)
+          CGO_ENABLED=0 GOOS=linux GOARCH=mipsle GOMIPS=softfloat go build -trimpath -ldflags="$LDFLAGS" -o build/xkeen-panel-mipsel .
+
+          # mips (big-endian MIPS: Keenetic Giga SE KN-2410, Hero DSL, Skipper DSL, etc.)
+          CGO_ENABLED=0 GOOS=linux GOARCH=mips GOMIPS=softfloat go build -trimpath -ldflags="$LDFLAGS" -o build/xkeen-panel-mips .
 
       # The panel refuses to update itself from a release without this file
       - name: Checksums
-        run: cd build && sha256sum xkeen-panel-aarch64 xkeen-panel-mipsel > SHA256SUMS
+        run: cd build && sha256sum xkeen-panel-aarch64 xkeen-panel-mipsel xkeen-panel-mips > SHA256SUMS
 
       - name: Create release
         uses: softprops/action-gh-release@v2
@@ -49,4 +52,5 @@ jobs:
           files: |
             build/xkeen-panel-aarch64
             build/xkeen-panel-mipsel
+            build/xkeen-panel-mips
             build/SHA256SUMS

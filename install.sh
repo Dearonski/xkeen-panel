@@ -40,7 +40,7 @@ usage() {
   sh install.sh --check         только проверить роутер, ничего не меняя
 
   --mihomo                      вместе с XKeen поставить и ядро Mihomo
-  aarch64 | mipsel              указать архитектуру вручную
+  aarch64 | mipsel | mips       указать архитектуру вручную
 EOF
 }
 
@@ -55,6 +55,7 @@ for arg in "$@"; do
             ;;
         aarch64 | arm64) ARCH="aarch64" ;;
         mipsel | mipsle) ARCH="mipsel" ;;
+        mips | mipsbe | mips32) ARCH="mips" ;;
         *)
             usage
             fail "неизвестный параметр: $arg"
@@ -77,12 +78,18 @@ detect_arch() {
     [ -n "$ARCH" ] && return 0
     # uname -m says "mips" for both endiannesses; opkg knows which one Entware runs
     opkg_arch=$(opkg print-architecture 2>/dev/null | awk '$2 != "all" && $2 != "noarch" {a=$2} END {print a}')
-    case "$opkg_arch$(uname -m)" in
-        aarch64* | *aarch64 | *arm64) ARCH="aarch64" ;;
-        mipsel*) ARCH="mipsel" ;;
-        mips*) fail "big-endian MIPS не поддерживается: сборки есть только для aarch64 и mipsel" ;;
-        *) fail "не удалось определить архитектуру ($opkg_arch $(uname -m)). Укажите её вручную: aarch64 или mipsel" ;;
+    case "$opkg_arch" in
+        aarch64* | arm64*) ARCH="aarch64" ;;
+        mipsel* | mipsle*) ARCH="mipsel" ;;
+        mips*) ARCH="mips" ;;
     esac
+    if [ -z "$ARCH" ]; then
+        case "$(uname -m)" in
+            aarch64 | arm64) ARCH="aarch64" ;;
+            mipsel | mipsle) ARCH="mipsel" ;;
+            *) fail "не удалось определить архитектуру ($opkg_arch $(uname -m)). Укажите её вручную: aarch64, mipsel или mips" ;;
+        esac
+    fi
 }
 
 xkeen_installed() {

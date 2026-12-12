@@ -34,6 +34,8 @@ func AssetName(goos, goarch string) string {
 		return "xkeen-panel-aarch64"
 	case "mipsle":
 		return "xkeen-panel-mipsel"
+	case "mips":
+		return "xkeen-panel-mips"
 	}
 	return ""
 }

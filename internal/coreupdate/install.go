@@ -88,13 +88,16 @@ func (u *Updater) install(ctx context.Context, release Release) error {
 }
 
 func (u *Updater) binaryMember() string {
-	if u.arch != "mipsle" {
-		return "xray"
-	}
-	model := u.model()
-	for _, m := range softfloatModels {
-		if strings.Contains(model, m) {
-			return "xray_softfloat"
+	switch u.arch {
+	case "mips":
+		// Big-endian MIPS Keenetic models (EcoNet EN75xx, e.g. KN-2410) have no hardware FPU
+		return "xray_softfloat"
+	case "mipsle":
+		model := u.model()
+		for _, m := range softfloatModels {
+			if strings.Contains(model, m) {
+				return "xray_softfloat"
+			}
 		}
 	}
 	return "xray"
@@ -136,10 +139,16 @@ func extractBinary(archive, member, dest string) error {
 	defer zr.Close()
 
 	var file *zip.File
+	var fallback *zip.File
 	for _, f := range zr.File {
 		if f.Name == member {
 			file = f
+		} else if member == "xray_softfloat" && f.Name == "xray" {
+			fallback = f
 		}
+	}
+	if file == nil {
+		file = fallback
 	}
 	if file == nil {
 		return fmt.Errorf("в архиве нет %s", member)
